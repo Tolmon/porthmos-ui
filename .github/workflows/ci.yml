@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Dependency boundaries
+        run: |
+          # the UI crate stands alone: no other porthmos crate, in any build
+          if cargo tree --workspace --target all -e normal,dev | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vx 'porthmos-ui'; then
+            echo "porthmos-ui must not depend on other porthmos crates"
+            exit 1
+          fi
