@@ -9,6 +9,3 @@ repository.workspace = true
 [dependencies]
 iced = { workspace = true, features = ["advanced", "svg"] }
 unicode-width.workspace = true
-
-[dev-dependencies]
-porthmos-core = { path = "../porthmos-core", default-features = false }

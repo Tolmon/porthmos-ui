@@ -1,6 +1,5 @@
 use iced::widget::{column, container, row, scrollable, space, svg, text};
 use iced::{Background, Color, Element, Length};
-use porthmos_core::theme::{ColorScheme, Rgb};
 use porthmos_ui::button::{Kind, Size, button};
 use porthmos_ui::card::{card, heading};
 use porthmos_ui::elevation::{Level, floating};
@@ -10,67 +9,54 @@ use porthmos_ui::status::status_mark;
 use porthmos_ui::table::{column_header, table_row};
 use porthmos_ui::{MONO, Palette, SANS, SANS_SEMIBOLD, radius, spacing};
 
-const SCHEMES: [&str; 3] = ["dark", "light", "high-contrast"];
 const KINDS: [Kind; 5] = [Kind::Primary, Kind::Subtle, Kind::Ghost, Kind::Danger, Kind::Chosen];
 const ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#8a8c94" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>"##;
 const LABEL_WIDTH: f32 = 90.0;
 const SWATCH: f32 = 56.0;
 
-fn scheme(name: &str) -> ColorScheme {
-    match name {
-        "light" => ColorScheme::light(),
-        "high-contrast" => ColorScheme::high_contrast(),
-        _ => ColorScheme::dark(),
-    }
+fn hex(rgb: u32) -> Color {
+    Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-fn color(rgb: Rgb) -> Color {
-    Color::from_rgb8(rgb.0, rgb.1, rgb.2)
-}
-
-fn palette(scheme: ColorScheme) -> Palette {
+/// The dark scheme; the gallery stays independent of the app's own theme crate.
+fn palette() -> Palette {
     Palette {
-        window: color(scheme.window),
-        bg: color(scheme.bg),
-        fg_bright: color(scheme.fg_bright),
-        fg_focus: color(scheme.fg_focus),
-        fg: color(scheme.fg),
-        fg_muted: color(scheme.fg_muted),
-        fg_dim: color(scheme.fg_dim),
-        line: color(scheme.line),
-        line_strong: color(scheme.line_strong),
-        row_focus: color(scheme.row_focus),
-        row_focus_inactive: color(scheme.row_focus_inactive),
-        surface: color(scheme.surface),
-        accent: color(scheme.accent),
-        ok: color(scheme.ok),
-        ok_dim: color(scheme.ok_dim),
-        err: color(scheme.err),
-        idle: color(scheme.idle),
-        paused: color(scheme.paused),
-        inactive_file: color(scheme.inactive_file),
-        inactive_dir: color(scheme.inactive_dir),
-        warn: color(scheme.warn),
-        raised: color(scheme.raised),
-        elevated: color(scheme.elevated),
-        terminal: color(scheme.terminal),
-        syntax_keyword: color(scheme.syntax_keyword),
-        syntax_string: color(scheme.syntax_string),
-        syntax_number: color(scheme.syntax_number),
-        syntax_type: color(scheme.syntax_type),
-        syntax_function: color(scheme.syntax_function),
-        server: scheme.server.map(color),
-        light: scheme.is_light(),
+        window: hex(0x16171a),
+        bg: hex(0x111214),
+        fg_bright: hex(0xf5f5f7),
+        fg_focus: hex(0xffffff),
+        fg: hex(0xe3e4e8),
+        fg_muted: hex(0xa5a7af),
+        fg_dim: hex(0x92949c),
+        line: hex(0x25262b),
+        line_strong: hex(0x36373d),
+        row_focus: hex(0x1d2c45),
+        row_focus_inactive: hex(0x26282d),
+        surface: hex(0x1d1e22),
+        accent: hex(0x4a93ff),
+        ok: hex(0x3fb67a),
+        ok_dim: hex(0x3aa56f),
+        err: hex(0xf0675f),
+        idle: hex(0x4c4c54),
+        paused: hex(0x9a9aa3),
+        inactive_file: hex(0xa4a4ac),
+        inactive_dir: hex(0xbcbcc4),
+        warn: hex(0xe0a33a),
+        raised: hex(0x26272c),
+        elevated: hex(0x28292e),
+        terminal: hex(0x0c0d0e),
+        syntax_keyword: hex(0xc4a3dd),
+        syntax_string: hex(0xa5c58a),
+        syntax_number: hex(0xd9a07c),
+        syntax_type: hex(0x7fc4c4),
+        syntax_function: hex(0x8fb4e8),
+        server: [hex(0xe88ac4), hex(0xf29b54), hex(0xe6cc5c), hex(0x63c986), hex(0x66a8f2), hex(0xb88cf0)],
+        light: false,
     }
-}
-
-struct Gallery {
-    chosen: &'static str,
 }
 
 #[derive(Debug, Clone)]
 enum Message {
-    Scheme(&'static str),
     Pressed,
 }
 
@@ -177,15 +163,9 @@ fn header<'a>(palette: &Palette) -> Element<'a, Message> {
     page_header("Tunnels".to_string(), Some("1 of 3 running".to_string()), controls, palette)
 }
 
-fn view(gallery: &Gallery) -> Element<'_, Message> {
-    let palette = palette(scheme(gallery.chosen));
-    let choices = row(SCHEMES.map(|name| {
-        let kind = if name == gallery.chosen { Kind::Chosen } else { Kind::Subtle };
-        button(name).kind(kind).on_press_maybe(Some(Message::Scheme(name))).view(&palette)
-    }))
-    .spacing(spacing::SM);
+fn view(_: &()) -> Element<'_, Message> {
+    let palette = palette();
     let page = column![
-        choices,
         caption("Page header", &palette),
         header(&palette),
         caption("Card", &palette),
@@ -225,17 +205,10 @@ fn view(gallery: &Gallery) -> Element<'_, Message> {
         .into()
 }
 
-fn update(gallery: &mut Gallery, message: Message) {
-    if let Message::Scheme(name) = message {
-        gallery.chosen = name;
-    }
-}
+fn update(_: &mut (), _: Message) {}
 
 fn main() -> iced::Result {
-    let asked = std::env::args().nth(1);
-    let chosen = SCHEMES.into_iter().find(|name| Some(*name) == asked.as_deref()).unwrap_or(SCHEMES[0]);
-    let mut application =
-        iced::application(move || Gallery { chosen }, update, view).title("Porthmos gallery").default_font(SANS);
+    let mut application = iced::application(|| (), update, view).title("Porthmos gallery").default_font(SANS);
     for font in porthmos_ui::fonts() {
         application = application.font(font);
     }
