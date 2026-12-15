@@ -1,12 +1,17 @@
-use iced::widget::{column, container, row, scrollable, space, svg, text};
+use std::time::{Duration, Instant};
+
+use iced::widget::{column, container, responsive, row, scrollable, space, svg, text};
 use iced::{Background, Color, Element, Length};
 use porthmos_ui::button::{Kind, Size, button};
 use porthmos_ui::card::{card, heading};
 use porthmos_ui::elevation::{Level, floating};
 use porthmos_ui::form_row::form_row;
 use porthmos_ui::page_header::page_header;
+use porthmos_ui::spinner::spinner;
+use porthmos_ui::state::{self, Action, Collapse, Details, Kind as StateKind, State};
 use porthmos_ui::status::status_mark;
 use porthmos_ui::table::{column_header, table_row};
+use porthmos_ui::template::{self, Head, Steps};
 use porthmos_ui::{MONO, Palette, SANS, SANS_SEMIBOLD, radius, spacing};
 
 const KINDS: [Kind; 5] = [Kind::Primary, Kind::Subtle, Kind::Ghost, Kind::Danger, Kind::Chosen];
@@ -42,6 +47,7 @@ fn palette() -> Palette {
         inactive_file: hex(0xa4a4ac),
         inactive_dir: hex(0xbcbcc4),
         warn: hex(0xe0a33a),
+        info: hex(0x5ab4d6),
         raised: hex(0x26272c),
         elevated: hex(0x28292e),
         terminal: hex(0x0c0d0e),
@@ -58,6 +64,23 @@ fn palette() -> Palette {
 #[derive(Debug, Clone)]
 enum Message {
     Pressed,
+    Tick(Instant),
+    ToggleBanner,
+    ToggleDetails,
+}
+
+struct Gallery {
+    started: Instant,
+    now: Instant,
+    banner_open: bool,
+    details_open: bool,
+}
+
+impl Gallery {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self { started: now, now, banner_open: true, details_open: false }
+    }
 }
 
 fn caption<'a>(content: &'a str, palette: &Palette) -> Element<'a, Message> {
@@ -76,6 +99,7 @@ fn swatches<'a>(palette: &Palette) -> Element<'a, Message> {
         ("accent", palette.accent),
         ("ok", palette.ok),
         ("warn", palette.warn),
+        ("info", palette.info),
         ("err", palette.err),
     ];
     let line = palette.line_strong;
@@ -163,7 +187,217 @@ fn header<'a>(palette: &Palette) -> Element<'a, Message> {
     page_header("Tunnels".to_string(), Some("1 of 3 running".to_string()), controls, palette)
 }
 
-fn view(_: &()) -> Element<'_, Message> {
+fn slot<'a>(content: Element<'a, Message>, height: f32, palette: &Palette) -> Element<'a, Message> {
+    let line = palette.line;
+    container(content)
+        .width(Length::Fill)
+        .height(Length::Fixed(height))
+        .style(move |_| container::Style {
+            border: iced::Border { color: line, width: 1.0, radius: radius::CONTROL.into() },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
+    let spin = gallery.now - gallery.started;
+    let press = Some(Message::Pressed);
+    let loading = |waited| {
+        state::loading(
+            "Reading services\u{2026}".into(),
+            "Still reading services\u{2026} This is taking longer than usual.".into(),
+            Some(Action::link("Cancel", press.clone())),
+            waited,
+            spin,
+            false,
+            palette,
+        )
+    };
+    let empty = State::new(StateKind::Empty, "No tunnels yet")
+        .line("A tunnel forwards a port through a connection.")
+        .primary(Action::primary("New tunnel", press.clone()));
+    let no_node = State::new(StateKind::NoNode, "Apps need Porthmos Node")
+        .line("Install Node on web-1 to deploy and run apps. Terminal, files and health keep working without it.")
+        .primary(Action::primary("Install Porthmos Node", press.clone()))
+        .secondary(Action::link("See what it adds", press.clone()));
+    let error = State::new(StateKind::Error, "Couldn't read the services of web-1")
+        .line("The server refused: permission denied.")
+        .line("Nothing was changed. Showing no data.")
+        .primary(Action::primary("Retry", press.clone()))
+        .details(Details {
+            label: "Details".into(),
+            text: "SVC-READ-13: sudo: a password is required".into(),
+            open: gallery.details_open,
+            toggle: Message::ToggleDetails,
+        });
+    let unreachable = State::new(StateKind::Unreachable, "web-1 can't be reached")
+        .line("No answer on port 22 since 14:02 (3 attempts). Porthmos tries again every 5 s.")
+        .primary(Action::primary("Retry now", press.clone()))
+        .secondary(Action::link("Edit connection", press.clone()));
+    let inline = State::new(StateKind::Error, "Couldn't read the ports")
+        .line("The server refused: permission denied.")
+        .primary(Action::plain("Retry", press.clone()));
+    let collapse =
+        |label: &str| Collapse { open: gallery.banner_open, label: label.into(), press: Message::ToggleBanner };
+    let old_node = State::new(StateKind::OldNode, "web-1 runs Porthmos Node 0.3")
+        .line("This app needs 0.5 for Apps and Routes. Update Node to use them.")
+        .primary(Action::plain("Update Node", press.clone()))
+        .secondary(Action::link("Details", press.clone()));
+    let control_plane = State::new(StateKind::Unreachable, "The control plane isn't answering")
+        .line("You can still work on each server directly. Desired state is read-only until it is back.")
+        .primary(Action::plain("Retry now", press.clone()));
+    let newer = State::new(StateKind::Info, "web-1 runs a newer Node than this app understands")
+        .line("Update Porthmos to use all its features.")
+        .primary(Action::plain("Update Porthmos", None).hint("No newer version of Porthmos is available."));
+    let greyed = State::new(StateKind::NoNode, "A greyed action")
+        .line("Hover the button to see why it is not available.")
+        .primary(Action::primary("Update Node", None).hint("Needs Porthmos Node 0.5; web-1 runs 0.3."));
+    let label = if gallery.banner_open { "Hide" } else { "Show" };
+    column![
+        caption("Loading (150 ms hidden, spinner, slow note at 10 s) and the spinner with reduced motion", palette),
+        row![
+            slot(loading(Duration::from_secs(2)), 150.0, palette),
+            slot(loading(Duration::from_secs(12)), 150.0, palette),
+            slot(
+                container(
+                    row![
+                        spinner::<Message>(spin, true, palette),
+                        text("still \u{2026}").size(13).color(palette.fg_dim)
+                    ]
+                    .spacing(spacing::SM)
+                )
+                .center(Length::Fill)
+                .into(),
+                150.0,
+                palette
+            ),
+        ]
+        .spacing(spacing::MD),
+        caption("Page placement: empty, no Node, error with details, unreachable", palette),
+        row![slot(state::page(empty, palette), 260.0, palette), slot(state::page(no_node, palette), 260.0, palette)]
+            .spacing(spacing::MD),
+        row![
+            slot(state::page(error, palette), if gallery.details_open { 330.0 } else { 280.0 }, palette),
+            slot(state::page(unreachable, palette), 280.0, palette)
+        ]
+        .spacing(spacing::MD),
+        caption("Inline placement, and a greyed action with its reason", palette),
+        row![slot(state::inline(inline, palette), 120.0, palette), slot(state::page(greyed, palette), 200.0, palette)]
+            .spacing(spacing::MD),
+        caption("Banners: old Node (collapsible), control plane, newer Node", palette),
+        state::banner(old_node, Some(collapse(label)), palette),
+        state::banner(control_plane, None, palette),
+        state::banner(newer, None, palette),
+    ]
+    .spacing(spacing::MD)
+    .into()
+}
+
+fn head<'a>(title: &str, summary: &str, palette: &Palette) -> Head<'a, Message> {
+    let press = Some(Message::Pressed);
+    Head {
+        title: title.to_string(),
+        summary: Some(summary.to_string()),
+        controls: vec![button("Refresh").kind(Kind::Subtle).on_press_maybe(press).view(palette)],
+    }
+}
+
+fn templates<'a>(palette: &Palette) -> Element<'a, Message> {
+    let palette = *palette;
+    let cell = move |content: &'static str, color: Color| -> Element<'static, Message> {
+        text(content).size(13).color(color).into()
+    };
+    let overview = responsive(move |size| {
+        let panel =
+            |name: &str| (name.to_string(), cell("Content of the panel, built by the screen.", palette.fg_muted));
+        let notice = State::new(StateKind::OldNode, "web-1 runs Porthmos Node 0.3")
+            .line("This app needs 0.5 for Apps and Routes.")
+            .primary(Action::plain("Update Node", Some(Message::Pressed)));
+        template::overview(
+            head("web-1", "Debian 12", &palette),
+            vec![state::banner(notice, None, &palette)],
+            vec![
+                ("Status".into(), cell("Connected", palette.ok)),
+                ("Address".into(), cell("203.0.113.10", palette.fg)),
+                ("Node".into(), cell("0.3 (update needed)", palette.warn)),
+            ],
+            vec![panel("Health"), panel("Services"), panel("Containers"), panel("Recent activity"), panel("Ports")],
+            template::columns_for(size.width),
+            &palette,
+        )
+    });
+    let list = {
+        let rows =
+            (1..=4).map(|n| table_row(cell("a row of the table", palette.fg), n == 2, &palette).into()).collect();
+        template::list(
+            head("Tunnels", "4 tunnels", &palette),
+            vec![],
+            button("New tunnel").kind(Kind::Subtle).on_press_maybe(Some(Message::Pressed)).view(&palette),
+            cell("Name", palette.fg_dim),
+            rows,
+            None,
+            &palette,
+        )
+    };
+    let empty_list = {
+        let none = State::new(StateKind::Empty, "No tunnels yet")
+            .line("A tunnel forwards a port through a connection.")
+            .primary(Action::primary("New tunnel", Some(Message::Pressed)));
+        template::list(
+            head("Tunnels", "", &palette),
+            vec![],
+            button("New tunnel").kind(Kind::Subtle).on_press_maybe(Some(Message::Pressed)).view(&palette),
+            cell("Name", palette.fg_dim),
+            vec![],
+            Some(state::page(none, &palette)),
+            &palette,
+        )
+    };
+    let settings = template::settings_form(
+        head("Settings", "", &palette),
+        vec![],
+        vec![(
+            "Appearance".into(),
+            vec![
+                form_row(
+                    "Row density".into(),
+                    Some("Compact fits more rows.".into()),
+                    cell("control", palette.fg_muted),
+                    false,
+                    &palette,
+                ),
+                form_row("Text size".into(), None, cell("control", palette.fg_muted), false, &palette),
+            ],
+        )],
+        Some("You have unsaved changes.".into()),
+        Some(Action::link("Discard", Some(Message::Pressed))),
+        Some(Action::primary("Save", Some(Message::Pressed))),
+        &palette,
+    );
+    let steps = template::step_by_step(
+        head("New resource", "", &palette),
+        vec![],
+        Steps { names: ["Type", "Details", "Plan", "Run"].map(String::from).to_vec(), current: 1 },
+        cell("The body of the current step.", palette.fg_muted),
+        Some(Action::link("Back", Some(Message::Pressed))),
+        Action::primary("Next: Plan", Some(Message::Pressed)),
+        &palette,
+    );
+    column![
+        caption("Template: overview (resize the window: the panels change columns)", &palette),
+        slot(overview.into(), 430.0, &palette),
+        caption("Template: list, and its empty state", &palette),
+        row![slot(list, 300.0, &palette), slot(empty_list, 300.0, &palette)].spacing(spacing::MD),
+        caption("Template: settings form", &palette),
+        slot(settings, 300.0, &palette),
+        caption("Template: step by step", &palette),
+        slot(steps, 300.0, &palette),
+    ]
+    .spacing(spacing::MD)
+    .into()
+}
+
+fn view(gallery: &Gallery) -> Element<'_, Message> {
     let palette = palette();
     let page = column![
         caption("Page header", &palette),
@@ -186,6 +420,10 @@ fn view(_: &()) -> Element<'_, Message> {
         column_header(text("Name").size(13).color(palette.fg_dim), &palette),
         table_row(text("postgres").size(13).color(palette.fg), false, &palette),
         table_row(text("selected row").size(13).color(palette.fg_focus), true, &palette),
+        caption("States", &palette),
+        states(gallery, &palette),
+        caption("Page templates", &palette),
+        templates(&palette),
         caption("Colour roles", &palette),
         swatches(&palette),
         caption("Buttons: large, medium, small, with icon, icon only, disabled", &palette),
@@ -205,10 +443,20 @@ fn view(_: &()) -> Element<'_, Message> {
         .into()
 }
 
-fn update(_: &mut (), _: Message) {}
+fn update(gallery: &mut Gallery, message: Message) {
+    match message {
+        Message::Tick(now) => gallery.now = now,
+        Message::ToggleBanner => gallery.banner_open = !gallery.banner_open,
+        Message::ToggleDetails => gallery.details_open = !gallery.details_open,
+        Message::Pressed => {}
+    }
+}
 
 fn main() -> iced::Result {
-    let mut application = iced::application(|| (), update, view).title("Porthmos gallery").default_font(SANS);
+    let mut application = iced::application(Gallery::new, update, view)
+        .subscription(|_| iced::window::frames().map(Message::Tick))
+        .title("Porthmos gallery")
+        .default_font(SANS);
     for font in porthmos_ui::fonts() {
         application = application.font(font);
     }
