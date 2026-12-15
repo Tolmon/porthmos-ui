@@ -7,5 +7,5 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-iced = { workspace = true, features = ["advanced", "svg"] }
+iced = { workspace = true, features = ["advanced", "svg", "canvas"] }
 unicode-width.workspace = true

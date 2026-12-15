@@ -32,6 +32,8 @@ pub struct Palette {
     pub inactive_file: Color,
     pub inactive_dir: Color,
     pub warn: Color,
+    /// Neutral notices that are neither good nor bad (a newer Node than this app knows). Never a second accent.
+    pub info: Color,
     pub raised: Color,
     pub elevated: Color,
     pub terminal: Color,
